@@ -1,0 +1,118 @@
+! ============================================================
+! FIRST RIVERS HOSPITAL — CORE SWITCH CONFIGURATION
+! Chapter 3 — Table 3.1 VLAN Segmentation
+! Device: Cisco Catalyst 2960 (or Packet Tracer 2960)
+! ============================================================
+!
+! HOW TO USE IN CISCO PACKET TRACER:
+!   1. Add a Cisco 2960 switch to the canvas.
+!   2. Click the switch → CLI tab.
+!   3. Copy and paste the configuration below.
+! ============================================================
+
+enable
+configure terminal
+
+hostname CORE-SW-FRH
+no ip domain-lookup
+
+! ============================================================
+! VLAN CREATION — Table 3.1
+! ============================================================
+
+vlan 10
+ name Reception
+vlan 20
+ name Nursing-Station
+vlan 30
+ name EHR-Records
+vlan 40
+ name Admin-Office
+vlan 99
+ name Management
+
+! ============================================================
+! ACCESS PORTS — End user devices
+! ============================================================
+
+! Reception (VLAN 10) — ports Fa0/1–Fa0/4
+interface range FastEthernet0/1 - 4
+ description Reception-PCs
+ switchport mode access
+ switchport access vlan 10
+ spanning-tree portfast
+ no shutdown
+
+! Nursing Station (VLAN 20) — ports Fa0/5–Fa0/8
+interface range FastEthernet0/5 - 8
+ description Nursing-Station-Terminals
+ switchport mode access
+ switchport access vlan 20
+ spanning-tree portfast
+ no shutdown
+
+! EHR Records (VLAN 30) — ports Fa0/9–Fa0/12
+interface range FastEthernet0/9 - 12
+ description EHR-Records-Terminals
+ switchport mode access
+ switchport access vlan 30
+ spanning-tree portfast
+ no shutdown
+
+! Admin Office (VLAN 40) — ports Fa0/13–Fa0/16
+interface range FastEthernet0/13 - 16
+ description Admin-Office-PCs
+ switchport mode access
+ switchport access vlan 40
+ spanning-tree portfast
+ no shutdown
+
+! Management (VLAN 99) — port Fa0/24
+interface FastEthernet0/24
+ description Management-Console
+ switchport mode access
+ switchport access vlan 99
+ spanning-tree portfast
+ no shutdown
+
+! ============================================================
+! TRUNK PORT — Uplink to SD-WAN Edge Router
+! ============================================================
+
+interface GigabitEthernet0/1
+ description TRUNK-TO-SDWAN-EDGE-GE0/3
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20,30,40,99
+ switchport trunk native vlan 99
+ no shutdown
+
+! ============================================================
+! SPANNING TREE
+! ============================================================
+
+spanning-tree mode rapid-pvst
+spanning-tree vlan 10,20,30,40,99 priority 4096
+
+! ============================================================
+! MANAGEMENT IP (VLAN 99)
+! ============================================================
+
+interface Vlan99
+ ip address 192.168.99.2 255.255.255.0
+ no shutdown
+
+ip default-gateway 192.168.99.1
+
+! ============================================================
+! VERIFICATION COMMANDS
+! ============================================================
+!
+!  show vlan brief               -- VLAN membership
+!  show interfaces trunk         -- trunk port status
+!  show spanning-tree            -- STP topology
+!  show mac address-table        -- learned MAC addresses
+!
+
+end
+write memory
