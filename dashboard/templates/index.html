@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>First Rivers Hospital — Hybrid SD-WAN Dashboard</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --spectranet: #6f42c1;
+    --mtn:        #ffc107;
+    --airtel:     #dc3545;
+    --critical:   #dc3545;
+    --high:       #fd7e14;
+    --normal:     #0d6efd;
+    --low:        #6c757d;
+  }
+  body { background: #0f1117; color: #e0e0e0; font-family: 'Segoe UI', sans-serif; }
+  .navbar { background: #1a1d24 !important; border-bottom: 1px solid #2a2d36; }
+  .card  { background: #1a1d24; border: 1px solid #2a2d36; border-radius: 10px; }
+  .card-header { background: #22263a; border-bottom: 1px solid #2a2d36; font-weight: 600; }
+  .link-card   { transition: transform .15s; cursor: default; }
+  .link-card:hover { transform: translateY(-2px); }
+  .badge-up   { background: #198754 !important; }
+  .badge-down { background: #dc3545 !important; }
+  .badge-cong { background: #fd7e14 !important; }
+  .metric-val  { font-size: 1.5rem; font-weight: 700; }
+  .metric-lbl  { font-size: 0.72rem; color: #aaa; text-transform: uppercase; }
+  .routing-row td { padding: .35rem .6rem; font-size: .85rem; vertical-align: middle; }
+  .event-row   { font-size: .8rem; padding: .25rem 0; border-bottom: 1px solid #2a2d36; }
+  .event-LINK_DOWN  { color: #dc3545; }
+  .event-LINK_UP    { color: #198754; }
+  .event-CONGESTION { color: #fd7e14; }
+  .event-CONGESTION_CLEARED { color: #0dcaf0; }
+  .event-RECOVERY   { color: #198754; }
+  .scenario-btn { font-size: .8rem; padding: .3rem .6rem; margin: 2px; }
+  .spectranet-color { color: #6f42c1; }
+  .mtn-color        { color: #ffc107; }
+  .airtel-color     { color: #dc3545; }
+  .log-row { font-size: .72rem; font-family: monospace; padding: .2rem 0; border-bottom: 1px solid #2a2d36; }
+  #spinner { display: none; }
+  .cost-bar { height: 18px; border-radius: 4px; transition: width .5s; }
+  .link-badge { font-size: 0.95rem; font-weight: 700; padding: 4px 10px; border-radius: 6px; }
+  .link-badge-spectranet { background: #6f42c1; color: #fff; }
+  .link-badge-mtn        { background: #ffc107; color: #000; }
+  .link-badge-airtel     { background: #dc3545; color: #fff; }
+  .link-badge-none       { background: #dc3545; color: #fff; }
+  .table-dark td, .table-dark th { border-color: #2a2d36; }
+</style>
+</head>
+<body>
+
+<!-- Navbar -->
+<nav class="navbar navbar-dark px-3 py-2">
+  <span class="navbar-brand fw-bold fs-6">
+    <i class="bi bi-hdd-network me-2 text-primary"></i>
+    First Rivers Hospital &nbsp;&mdash;&nbsp; Hybrid SD-WAN Live Dashboard
+  </span>
+  <span class="ms-auto text-muted small" id="tick-display">Tick: 0</span>
+  <span class="ms-3 badge bg-success" id="sim-status">LIVE</span>
+</nav>
+
+<div class="container-fluid p-3">
+
+  <!-- ── Row 1: Link Status Cards ── -->
+  <div class="row g-3 mb-3">
+    <!-- SpectraNet -->
+    <div class="col-md-4">
+      <div class="card link-card h-100" id="card-spectranet">
+        <div class="card-header d-flex align-items-center">
+          <i class="bi bi-wifi me-2 spectranet-color"></i>
+          <span class="spectranet-color">SpectraNet</span>
+          <span class="ms-auto badge badge-up" id="badge-spectranet">UP</span>
+        </div>
+        <div class="card-body">
+          <div class="row text-center g-2">
+            <div class="col-4"><div class="metric-val" id="sn-lat">—</div><div class="metric-lbl">Latency</div></div>
+            <div class="col-4"><div class="metric-val" id="sn-jit">—</div><div class="metric-lbl">Jitter</div></div>
+            <div class="col-4"><div class="metric-val" id="sn-loss">—</div><div class="metric-lbl">Pkt Loss</div></div>
+          </div>
+          <hr class="my-2" style="border-color:#2a2d36">
+          <div class="d-flex justify-content-between small text-muted">
+            <span>Utilisation: <b id="sn-util">—</b></span>
+            <span>GE0/2 · 10.3.3.1/30</span>
+          </div>
+          <div class="mt-2">
+            <div class="progress" style="height:6px;background:#2a2d36">
+              <div class="progress-bar bg-purple" id="sn-util-bar" style="width:0%;background:#6f42c1"></div>
+            </div>
+          </div>
+          <div class="mt-2 d-flex gap-1 flex-wrap">
+            <button class="btn btn-outline-danger scenario-btn"   onclick="scenario('fail','spectranet')">Fail</button>
+            <button class="btn btn-outline-success scenario-btn"  onclick="scenario('recover','spectranet')">Recover</button>
+            <button class="btn btn-outline-warning scenario-btn"  onclick="scenario('congest','spectranet')">Congest</button>
+            <button class="btn btn-outline-info scenario-btn"     onclick="scenario('decongest','spectranet')">Clear</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- MTN -->
+    <div class="col-md-4">
+      <div class="card link-card h-100" id="card-mtn">
+        <div class="card-header d-flex align-items-center">
+          <i class="bi bi-reception-4 me-2 mtn-color"></i>
+          <span class="mtn-color">MTN</span>
+          <span class="ms-auto badge badge-up" id="badge-mtn">UP</span>
+        </div>
+        <div class="card-body">
+          <div class="row text-center g-2">
+            <div class="col-4"><div class="metric-val" id="mtn-lat">—</div><div class="metric-lbl">Latency</div></div>
+            <div class="col-4"><div class="metric-val" id="mtn-jit">—</div><div class="metric-lbl">Jitter</div></div>
+            <div class="col-4"><div class="metric-val" id="mtn-loss">—</div><div class="metric-lbl">Pkt Loss</div></div>
+          </div>
+          <hr class="my-2" style="border-color:#2a2d36">
+          <div class="d-flex justify-content-between small text-muted">
+            <span>Utilisation: <b id="mtn-util">—</b></span>
+            <span>GE0/0 · 10.1.1.1/30</span>
+          </div>
+          <div class="mt-2">
+            <div class="progress" style="height:6px;background:#2a2d36">
+              <div class="progress-bar" id="mtn-util-bar" style="width:0%;background:#ffc107"></div>
+            </div>
+          </div>
+          <div class="mt-2 d-flex gap-1 flex-wrap">
+            <button class="btn btn-outline-danger scenario-btn"   onclick="scenario('fail','mtn')">Fail</button>
+            <button class="btn btn-outline-success scenario-btn"  onclick="scenario('recover','mtn')">Recover</button>
+            <button class="btn btn-outline-warning scenario-btn"  onclick="scenario('congest','mtn')">Congest</button>
+            <button class="btn btn-outline-info scenario-btn"     onclick="scenario('decongest','mtn')">Clear</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- Airtel -->
+    <div class="col-md-4">
+      <div class="card link-card h-100" id="card-airtel">
+        <div class="card-header d-flex align-items-center">
+          <i class="bi bi-reception-3 me-2 airtel-color"></i>
+          <span class="airtel-color">Airtel</span>
+          <span class="ms-auto badge badge-up" id="badge-airtel">UP</span>
+        </div>
+        <div class="card-body">
+          <div class="row text-center g-2">
+            <div class="col-4"><div class="metric-val" id="at-lat">—</div><div class="metric-lbl">Latency</div></div>
+            <div class="col-4"><div class="metric-val" id="at-jit">—</div><div class="metric-lbl">Jitter</div></div>
+            <div class="col-4"><div class="metric-val" id="at-loss">—</div><div class="metric-lbl">Pkt Loss</div></div>
+          </div>
+          <hr class="my-2" style="border-color:#2a2d36">
+          <div class="d-flex justify-content-between small text-muted">
+            <span>Utilisation: <b id="at-util">—</b></span>
+            <span>GE0/1 · 10.2.2.1/30</span>
+          </div>
+          <div class="mt-2">
+            <div class="progress" style="height:6px;background:#2a2d36">
+              <div class="progress-bar" id="at-util-bar" style="width:0%;background:#dc3545"></div>
+            </div>
+          </div>
+          <div class="mt-2 d-flex gap-1 flex-wrap">
+            <button class="btn btn-outline-danger scenario-btn"   onclick="scenario('fail','airtel')">Fail</button>
+            <button class="btn btn-outline-success scenario-btn"  onclick="scenario('recover','airtel')">Recover</button>
+            <button class="btn btn-outline-warning scenario-btn"  onclick="scenario('congest','airtel')">Congest</button>
+            <button class="btn btn-outline-info scenario-btn"     onclick="scenario('decongest','airtel')">Clear</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div><!-- /Row 1 -->
+
+  <!-- ── Row 2: Charts + Routing Table ── -->
+  <div class="row g-3 mb-3">
+    <!-- Latency Timeline -->
+    <div class="col-md-7">
+      <div class="card h-100">
+        <div class="card-header"><i class="bi bi-graph-up me-2"></i>WAN Link Latency (ms) — Live</div>
+        <div class="card-body" style="height:260px">
+          <canvas id="latencyChart"></canvas>
+        </div>
+      </div>
+    </div>
+    <!-- Traffic Distribution Donut -->
+    <div class="col-md-5">
+      <div class="card h-100">
+        <div class="card-header"><i class="bi bi-pie-chart me-2"></i>Traffic Distribution</div>
+        <div class="card-body d-flex flex-column justify-content-center" style="height:260px">
+          <canvas id="distChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Row 3: Routing Table + Events ── -->
+  <div class="row g-3 mb-3">
+    <!-- Current Routing Policy Table -->
+    <div class="col-md-5">
+      <div class="card h-100">
+        <div class="card-header"><i class="bi bi-table me-2"></i>Current SD-WAN Routing Policy</div>
+        <div class="card-body p-0">
+          <table class="table table-dark table-sm mb-0">
+            <thead><tr>
+              <th class="ps-3">Traffic Class</th>
+              <th>Active Link</th>
+              <th>DSCP</th>
+              <th>Reason</th>
+            </tr></thead>
+            <tbody id="routing-table-body">
+              <tr><td colspan="4" class="text-center text-muted py-3">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <!-- Events Log -->
+    <div class="col-md-3">
+      <div class="card h-100">
+        <div class="card-header"><i class="bi bi-bell me-2"></i>Failover &amp; Events Log</div>
+        <div class="card-body p-2" style="overflow-y:auto; max-height:240px" id="events-list">
+          <p class="text-muted small text-center">No events yet</p>
+        </div>
+      </div>
+    </div>
+    <!-- Stats + Reset -->
+    <div class="col-md-4">
+      <div class="card h-100">
+        <div class="card-header"><i class="bi bi-speedometer2 me-2"></i>Cost &amp; Efficiency Metrics</div>
+        <div class="card-body">
+          <div class="mb-3">
+            <div class="d-flex justify-content-between small mb-1">
+              <span>SpectraNet Usage</span>
+              <b id="sn-pct-lbl">—%</b>
+            </div>
+            <div class="progress" style="height:14px;background:#2a2d36">
+              <div class="cost-bar bg-purple" id="sn-pct-bar" style="width:0%;background:#6f42c1"></div>
+            </div>
+            <div class="text-muted" style="font-size:.7rem">Lower = more cost savings</div>
+          </div>
+          <div class="mb-3">
+            <div class="d-flex justify-content-between small mb-1">
+              <span>Cellular Offload</span>
+              <b id="offload-lbl">—%</b>
+            </div>
+            <div class="progress" style="height:14px;background:#2a2d36">
+              <div class="cost-bar bg-success" id="offload-bar" style="width:0%"></div>
+            </div>
+          </div>
+          <table class="table table-dark table-sm mb-3">
+            <tr><td class="text-muted small">Total Packets</td><td id="tot-pkts" class="small fw-bold">—</td></tr>
+            <tr><td class="text-muted small">Total Data</td>   <td id="tot-mb"   class="small fw-bold">—</td></tr>
+            <tr><td class="text-muted small">Simulation Tick</td><td id="tick-lbl" class="small fw-bold">—</td></tr>
+          </table>
+          <button class="btn btn-outline-secondary w-100 btn-sm" onclick="scenario('reset','')">
+            <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Simulation
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Row 4: Packet Routing Log ── -->
+  <div class="row g-3">
+    <div class="col-12">
+      <div class="card">
+        <div class="card-header"><i class="bi bi-list-ul me-2"></i>Recent Packet Routing Decisions</div>
+        <div class="card-body p-2" style="overflow-y:auto;max-height:180px">
+          <div id="routing-log"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /container -->
+
+<script>
+// ── Chart setup ──────────────────────────────────────────────────────────
+const MAX_POINTS = 60;
+const latencyLabels = [];
+const latencyDatasets = [
+  { label:'SpectraNet', data:[], borderColor:'#6f42c1', backgroundColor:'rgba(111,66,193,.1)', tension:.3, fill:true, pointRadius:0 },
+  { label:'MTN',        data:[], borderColor:'#ffc107', backgroundColor:'rgba(255,193,7,.1)',   tension:.3, fill:true, pointRadius:0 },
+  { label:'Airtel',     data:[], borderColor:'#dc3545', backgroundColor:'rgba(220,53,69,.1)',   tension:.3, fill:true, pointRadius:0 },
+];
+const latencyChart = new Chart(document.getElementById('latencyChart'), {
+  type: 'line',
+  data: { labels: latencyLabels, datasets: latencyDatasets },
+  options: {
+    responsive:true, maintainAspectRatio:false, animation:false,
+    scales:{
+      x:{ticks:{color:'#888',maxTicksLimit:10}, grid:{color:'#2a2d36'}},
+      y:{ticks:{color:'#888'}, grid:{color:'#2a2d36'}, title:{display:true,text:'Latency (ms)',color:'#888'}},
+    },
+    plugins:{legend:{labels:{color:'#e0e0e0'}}},
+  },
+});
+
+const distChart = new Chart(document.getElementById('distChart'), {
+  type: 'doughnut',
+  data:{
+    labels:['SpectraNet','MTN','Airtel'],
+    datasets:[{data:[33,33,34],backgroundColor:['#6f42c1','#ffc107','#dc3545'],borderColor:'#1a1d24',borderWidth:2}]
+  },
+  options:{
+    responsive:true, maintainAspectRatio:false,
+    plugins:{legend:{position:'bottom',labels:{color:'#e0e0e0',padding:12}}},
+  },
+});
+
+// ── State update ─────────────────────────────────────────────────────────
+function updateDashboard(state) {
+  const links = state.links;
+
+  // Link cards
+  updateLinkCard('spectranet', 'sn', links.spectranet, '#6f42c1');
+  updateLinkCard('mtn',        'mtn', links.mtn,       '#ffc107');
+  updateLinkCard('airtel',     'at', links.airtel,     '#dc3545');
+
+  // Latency chart
+  const tl = state.timeline;
+  if (tl && tl.length > 0) {
+    const last = tl[tl.length - 1];
+    latencyLabels.push(last.ts);
+    latencyDatasets[0].data.push(last.links.spectranet.up ? last.links.spectranet.latency : null);
+    latencyDatasets[1].data.push(last.links.mtn.up        ? last.links.mtn.latency        : null);
+    latencyDatasets[2].data.push(last.links.airtel.up     ? last.links.airtel.latency      : null);
+    if (latencyLabels.length > MAX_POINTS) {
+      latencyLabels.shift();
+      latencyDatasets.forEach(d => d.data.shift());
+    }
+    latencyChart.update('none');
+  }
+
+  // Distribution donut
+  const d = state.distribution;
+  distChart.data.datasets[0].data = [d.spectranet||0, d.mtn||0, d.airtel||0];
+  distChart.update('none');
+
+  // Routing table
+  const tbody = document.getElementById('routing-table-body');
+  if (state.routing_table && state.routing_table.length) {
+    tbody.innerHTML = state.routing_table.map(r => `
+      <tr class="routing-row">
+        <td><span style="color:${r.color}">${r.label}</span></td>
+        <td><span class="link-badge link-badge-${r.link.toLowerCase()}">${r.link}</span></td>
+        <td><code style="color:#aaa">${r.dscp}</code></td>
+        <td class="text-muted">${truncate(r.reason, 40)}</td>
+      </tr>`).join('');
+  }
+
+  // Events
+  const evList = document.getElementById('events-list');
+  if (state.events && state.events.length) {
+    evList.innerHTML = [...state.events].reverse().map(ev => `
+      <div class="event-row event-${ev.type}">
+        <i class="bi bi-${evIcon(ev.type)} me-1"></i>
+        <b>${ev.ts_str}</b> — ${ev.message}
+      </div>`).join('');
+  }
+
+  // Cost metrics
+  const snPct  = d.spectranet || 0;
+  const offload = Math.max(0, (d.mtn||0) + (d.airtel||0));
+  document.getElementById('sn-pct-lbl').textContent = snPct + '%';
+  document.getElementById('sn-pct-bar').style.width = snPct + '%';
+  document.getElementById('offload-lbl').textContent = offload.toFixed(1) + '%';
+  document.getElementById('offload-bar').style.width = offload + '%';
+  document.getElementById('tot-pkts').textContent = (state.total_packets || 0).toLocaleString();
+  document.getElementById('tot-mb').textContent   = (state.total_mb || 0) + ' MB';
+  document.getElementById('tick-lbl').textContent = state.tick || 0;
+  document.getElementById('tick-display').textContent = 'Tick: ' + (state.tick || 0);
+
+  // Routing log
+  const logDiv = document.getElementById('routing-log');
+  if (state.routing_log && state.routing_log.length) {
+    logDiv.innerHTML = [...state.routing_log].reverse().map(r => `
+      <div class="log-row">
+        <span class="text-muted">${r.ts}</span>
+        &nbsp;<span style="color:#aaa">VLAN${r.vlan}</span>
+        &nbsp;<b>${r.app}</b>
+        &nbsp;→ <span class="link-badge link-badge-${(r.link||'none').toLowerCase()}" style="font-size:.7rem;padding:2px 6px">${r.link||'NONE'}</span>
+        &nbsp;<code style="color:#6c757d">[${r.dscp}]</code>
+        &nbsp;<span class="text-muted">${truncate(r.reason, 50)}</span>
+      </div>`).join('');
+  }
+}
+
+function updateLinkCard(name, prefix, link, color) {
+  if (!link) return;
+  const badge = document.getElementById(`badge-${name}`);
+  if (link.available && !link.congested) {
+    badge.textContent = 'UP';   badge.className = 'ms-auto badge badge-up';
+  } else if (link.congested) {
+    badge.textContent = 'CONGESTED'; badge.className = 'ms-auto badge badge-cong';
+  } else {
+    badge.textContent = 'DOWN'; badge.className = 'ms-auto badge badge-down';
+  }
+  const lat = link.available ? link.latency_ms + ' ms' : '—';
+  const jit = link.available ? link.jitter_ms  + ' ms' : '—';
+  const los = link.available ? link.packet_loss_pct + '%' : '—';
+  document.getElementById(`${prefix}-lat`).textContent  = lat;
+  document.getElementById(`${prefix}-jit`).textContent  = jit;
+  document.getElementById(`${prefix}-loss`).textContent = los;
+  document.getElementById(`${prefix}-util`).textContent = link.utilization_pct + '%';
+  document.getElementById(`${prefix}-util-bar`).style.width = link.utilization_pct + '%';
+}
+
+function evIcon(type) {
+  const m = { LINK_DOWN:'exclamation-triangle-fill', LINK_UP:'check-circle-fill',
+               CONGESTION:'exclamation-circle', CONGESTION_CLEARED:'check2-circle',
+               RECOVERY:'arrow-repeat' };
+  return m[type] || 'info-circle';
+}
+
+function truncate(s, n) { return s && s.length > n ? s.slice(0,n)+'…' : s; }
+
+// ── Scenario trigger ─────────────────────────────────────────────────────
+function scenario(action, link) {
+  fetch('/api/scenario', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({action, link})
+  });
+}
+
+// ── Server-Sent Events listener ───────────────────────────────────────────
+const evtSource = new EventSource('/api/stream');
+evtSource.onmessage = e => updateDashboard(JSON.parse(e.data));
+evtSource.onerror   = () => document.getElementById('sim-status').textContent = 'DISCONNECTED';
+</script>
+</body>
+</html>

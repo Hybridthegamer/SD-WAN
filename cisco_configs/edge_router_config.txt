@@ -1,0 +1,262 @@
+! ============================================================
+! FIRST RIVERS HOSPITAL — SD-WAN EDGE ROUTER
+! Cisco PPDIOO Design — Chapter 3 Implementation
+! Device: Cisco ISR 4000 series (or Packet Tracer 2911)
+! ============================================================
+!
+! HOW TO USE IN CISCO PACKET TRACER:
+!   1. Add a Cisco 2911 router to the canvas.
+!   2. Click the router → CLI tab.
+!   3. Copy and paste each section below, starting from 'enable'.
+! ============================================================
+
+enable
+configure terminal
+
+hostname SDWAN-EDGE-FRH
+no ip domain-lookup
+ip domain-name firstrivershospital.ng
+service timestamps debug datetime msec
+service timestamps log datetime msec
+
+! ============================================================
+! WAN INTERFACES — Table 3.2
+! ============================================================
+
+! MTN — GigabitEthernet0/0 — 10.1.1.1/30 — Primary non-critical
+interface GigabitEthernet0/0
+ description MTN-WAN
+ ip address 10.1.1.1 255.255.255.252
+ no shutdown
+
+! Airtel — GigabitEthernet0/1 — 10.2.2.1/30 — Secondary non-critical
+interface GigabitEthernet0/1
+ description AIRTEL-WAN
+ ip address 10.2.2.1 255.255.255.252
+ no shutdown
+
+! SpectraNet — GigabitEthernet0/2 — 10.3.3.1/30 — Primary EHR/critical
+interface GigabitEthernet0/2
+ description SPECTRANET-WAN
+ ip address 10.3.3.1 255.255.255.252
+ no shutdown
+
+! ============================================================
+! LAN SUBINTERFACES FOR INTER-VLAN ROUTING — Table 3.1
+! ============================================================
+
+interface GigabitEthernet0/3
+ description LAN-UPLINK-TO-CORE-SWITCH
+ no shutdown
+
+! VLAN 10 — Reception — 192.168.10.0/24 — Normal traffic
+interface GigabitEthernet0/3.10
+ encapsulation dot1Q 10
+ ip address 192.168.10.1 255.255.255.0
+ ip policy route-map PBR-NORMAL
+
+! VLAN 20 — Nursing Station — 192.168.20.0/24 — High priority (VoIP/EHR)
+interface GigabitEthernet0/3.20
+ encapsulation dot1Q 20
+ ip address 192.168.20.1 255.255.255.0
+ ip policy route-map PBR-HIGH-PRIORITY
+
+! VLAN 30 — EHR Records — 192.168.30.0/24 — CRITICAL (always SpectraNet first)
+interface GigabitEthernet0/3.30
+ encapsulation dot1Q 30
+ ip address 192.168.30.1 255.255.255.0
+ ip policy route-map PBR-CRITICAL-EHR
+
+! VLAN 40 — Admin Office — 192.168.40.0/24 — Low priority
+interface GigabitEthernet0/3.40
+ encapsulation dot1Q 40
+ ip address 192.168.40.1 255.255.255.0
+ ip policy route-map PBR-LOW-PRIORITY
+
+! VLAN 99 — Management — 192.168.99.0/24
+interface GigabitEthernet0/3.99
+ encapsulation dot1Q 99
+ ip address 192.168.99.1 255.255.255.0
+
+! ============================================================
+! IP SLA MONITORING — Section 3.7 (probe every 5 seconds)
+! ============================================================
+
+ip sla 1
+ icmp-echo 10.1.1.2 source-interface GigabitEthernet0/0
+ frequency 5
+ timeout 1000
+ threshold 150
+ip sla schedule 1 life forever start-time now
+
+ip sla 2
+ icmp-echo 10.2.2.2 source-interface GigabitEthernet0/1
+ frequency 5
+ timeout 1000
+ threshold 150
+ip sla schedule 2 life forever start-time now
+
+ip sla 3
+ icmp-echo 10.3.3.2 source-interface GigabitEthernet0/2
+ frequency 5
+ timeout 1000
+ threshold 150
+ip sla schedule 3 life forever start-time now
+
+! ============================================================
+! OBJECT TRACKING — Link health via IP SLA
+! (delay down=10s avoids flapping; up=30s ensures stability)
+! ============================================================
+
+track 1 ip sla 1 reachability
+ delay down 10 up 30
+
+track 2 ip sla 2 reachability
+ delay down 10 up 30
+
+track 3 ip sla 3 reachability
+ delay down 10 up 30
+
+! ============================================================
+! STATIC ROUTES WITH TRACKING (Failover)
+! Lower administrative distance = preferred route
+! ============================================================
+
+! SpectraNet default route — AD 5 (lowest = most preferred for EHR)
+ip route 0.0.0.0 0.0.0.0 10.3.3.2 5 track 3 name SPECTRANET-DEFAULT
+! MTN default route — AD 10
+ip route 0.0.0.0 0.0.0.0 10.1.1.2 10 track 1 name MTN-DEFAULT
+! Airtel default route — AD 20
+ip route 0.0.0.0 0.0.0.0 10.2.2.2 20 track 2 name AIRTEL-DEFAULT
+
+! ============================================================
+! ACCESS CONTROL LISTS — Traffic Classification
+! ============================================================
+
+ip access-list extended ACL-EHR-CRITICAL
+ remark EHR Records VLAN and HTTPS EHR ports
+ permit ip 192.168.30.0 0.0.0.255 any
+ permit tcp any any eq 443
+ permit tcp any any eq 8443
+ permit tcp any any eq 8080
+
+ip access-list extended ACL-HIGH-PRIORITY
+ remark Nursing Station VLAN + VoIP
+ permit ip 192.168.20.0 0.0.0.255 any
+ permit udp any any eq 5060
+ permit tcp any any eq 5060
+ permit udp any any eq 5061
+ permit udp any any range 16384 32767
+
+ip access-list extended ACL-NORMAL
+ remark Reception VLAN + email/web
+ permit ip 192.168.10.0 0.0.0.255 any
+ permit tcp any any eq 80
+ permit tcp any any eq 587
+ permit tcp any any eq 993
+ permit tcp any any eq 995
+
+ip access-list extended ACL-LOW-PRIORITY
+ remark Admin Office VLAN + bulk transfers
+ permit ip 192.168.40.0 0.0.0.255 any
+
+! ============================================================
+! POLICY-BASED ROUTING — Application-Aware Routing (Section 3.8)
+!
+! 'set ip next-hop verify-availability' checks tracking object
+! before steering traffic — this IS the dynamic path selection.
+! ============================================================
+
+! CRITICAL EHR: SpectraNet → MTN → Airtel
+route-map PBR-CRITICAL-EHR permit 10
+ match ip address ACL-EHR-CRITICAL
+ set ip next-hop verify-availability 10.3.3.2 1 track 3
+ set ip next-hop verify-availability 10.1.1.2 2 track 1
+ set ip next-hop verify-availability 10.2.2.2 3 track 2
+
+! HIGH PRIORITY: MTN (lowest latency cellular) → Airtel → SpectraNet last
+route-map PBR-HIGH-PRIORITY permit 10
+ match ip address ACL-HIGH-PRIORITY
+ set ip next-hop verify-availability 10.1.1.2 1 track 1
+ set ip next-hop verify-availability 10.2.2.2 2 track 2
+ set ip next-hop verify-availability 10.3.3.2 3 track 3
+
+! NORMAL: MTN primary → Airtel fallback → SpectraNet last resort
+route-map PBR-NORMAL permit 10
+ match ip address ACL-NORMAL
+ set ip next-hop verify-availability 10.1.1.2 1 track 1
+ set ip next-hop verify-availability 10.2.2.2 2 track 2
+ set ip next-hop verify-availability 10.3.3.2 3 track 3
+
+! LOW PRIORITY: Airtel primary (cheapest) → MTN → no SpectraNet
+route-map PBR-LOW-PRIORITY permit 10
+ match ip address ACL-LOW-PRIORITY
+ set ip next-hop verify-availability 10.2.2.2 1 track 2
+ set ip next-hop verify-availability 10.1.1.2 2 track 1
+
+! ============================================================
+! QoS POLICY MAP — Section 3.8 (DSCP marking + bandwidth)
+! ============================================================
+
+class-map match-any CM-EHR-CRITICAL
+ match access-group name ACL-EHR-CRITICAL
+
+class-map match-any CM-HIGH-PRIORITY
+ match access-group name ACL-HIGH-PRIORITY
+
+class-map match-any CM-NORMAL
+ match access-group name ACL-NORMAL
+
+class-map match-any CM-LOW-PRIORITY
+ match access-group name ACL-LOW-PRIORITY
+
+policy-map PM-SDWAN-QOS
+ class CM-EHR-CRITICAL
+  set dscp ef
+  priority percent 40
+ class CM-HIGH-PRIORITY
+  set dscp af31
+  bandwidth percent 30
+ class CM-NORMAL
+  set dscp af11
+  bandwidth percent 20
+ class CM-LOW-PRIORITY
+  set dscp default
+  bandwidth percent 10
+
+! Apply QoS outbound on all WAN interfaces
+interface GigabitEthernet0/0
+ service-policy output PM-SDWAN-QOS
+
+interface GigabitEthernet0/1
+ service-policy output PM-SDWAN-QOS
+
+interface GigabitEthernet0/2
+ service-policy output PM-SDWAN-QOS
+
+! ============================================================
+! LOGGING
+! ============================================================
+
+logging buffered 64000 debugging
+logging console informational
+logging host 192.168.99.100
+
+! ============================================================
+! VERIFICATION COMMANDS
+! Run these after configuration to confirm everything works:
+! ============================================================
+!
+!  show ip sla statistics          -- SLA probe results
+!  show ip sla summary             -- quick SLA overview
+!  show track                      -- tracking object states
+!  show route-map                  -- PBR route-map details
+!  show ip policy                  -- which interfaces have PBR
+!  show ip route                   -- routing table
+!  show policy-map interface       -- QoS counters
+!  debug ip policy                 -- live PBR decisions (verbose)
+!
+! ============================================================
+
+end
+write memory
